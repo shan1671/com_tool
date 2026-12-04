@@ -1,0 +1,1102 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Serial Link</title>
+<style>
+/* Layout: 直欄堆疊的工具面板 — 連線列 / 接收區（可伸縮）/ 傳輸檔案區 / 發送列，窄螢幕下維持同序，寬螢幕時連線設定橫向排列 */
+:root {
+  --bg: #f4f5f3;
+  --surface: #ffffff;
+  --surface-2: #eceeec;
+  --border: #d7dbd6;
+  --text: #1a1f1c;
+  --text-dim: #5b645e;
+  --accent: #2f6f5e;
+  --accent-text: #ffffff;
+  --ok: #2f7d4f;
+  --warn: #b3791c;
+  --danger: #b43f3f;
+  --mono: 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #15181a;
+    --surface: #1d2124;
+    --surface-2: #262b2e;
+    --border: #343a3d;
+    --text: #e8eae7;
+    --text-dim: #9aa39c;
+    --accent: #5fb89a;
+    --accent-text: #0c1512;
+    --ok: #5fb87f;
+    --warn: #d9a548;
+    --danger: #e0696c;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #15181a;
+  --surface: #1d2124;
+  --surface-2: #262b2e;
+  --border: #343a3d;
+  --text: #e8eae7;
+  --text-dim: #9aa39c;
+  --accent: #5fb89a;
+  --accent-text: #0c1512;
+  --ok: #5fb87f;
+  --warn: #d9a548;
+  --danger: #e0696c;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 16px 24px;
+  display: flex;
+  justify-content: center;
+}
+
+.app {
+  width: 100%;
+  max-width: 960px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+h1 {
+  font-family: 'Space Grotesk', 'Inter', sans-serif;
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.header-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.subtitle {
+  color: var(--text-dim);
+  font-size: 0.8rem;
+}
+
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  min-width: 0;
+}
+
+.panel-title {
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  margin: 0 0 10px 0;
+}
+
+/* --- 連線設定 --- */
+.conn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-end;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 140px;
+  min-width: 0;
+}
+.field label {
+  font-size: 0.72rem;
+  color: var(--text-dim);
+}
+select, input[type="text"] {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 7px;
+  padding: 8px 10px;
+  font-size: 0.9rem;
+  font-family: inherit;
+  width: 100%;
+  min-width: 0;
+}
+select:focus, input[type="text"]:focus, button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+button {
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  padding: 9px 14px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+button:hover { filter: brightness(1.06); }
+button:disabled { opacity: 0.45; cursor: not-allowed; }
+button.primary {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: var(--accent);
+}
+button.danger {
+  background: var(--danger);
+  color: #fff;
+  border-color: var(--danger);
+}
+button.ghost {
+  background: transparent;
+}
+button.port-select {
+  white-space: normal;
+  word-break: break-word;
+  text-align: left;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+.status-pill .dot {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: currentColor;
+}
+.status-pill.connected { color: var(--ok); }
+.status-pill.connected .dot { background: var(--ok); }
+
+/* --- 接收區 --- */
+.rx-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+.toggle-group {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.chk {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  color: var(--text-dim);
+  cursor: pointer;
+  user-select: none;
+}
+.chk input { accent-color: var(--accent); }
+
+#rxView {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 10px;
+  height: 260px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  min-width: 0;
+}
+#rxView .sys { color: var(--accent); }
+#rxView .err { color: var(--danger); }
+
+/* --- 傳輸檔案區 --- */
+.file-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.log-status {
+  font-size: 0.78rem;
+  color: var(--text-dim);
+}
+.log-status.active { color: var(--ok); }
+.log-status.done { color: var(--accent); }
+
+.progress-track {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  height: 9px;
+  overflow: hidden;
+  margin-top: 6px;
+}
+.progress-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--accent);
+  transition: width 0.15s linear;
+}
+.progress-label {
+  font-size: 0.76rem;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+  margin-top: 6px;
+}
+
+/* --- 發送列 --- */
+.send-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.send-row input[type="text"] { flex: 1 1 200px; }
+
+.file-input-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+input[type="file"] { display: none; }
+
+@media (max-width: 480px) {
+  .conn-row { flex-direction: column; align-items: stretch; }
+  .field { flex: 1 1 auto; }
+  #rxView { height: 200px; }
+}
+</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+
+<div class="app">
+  <div class="header-row">
+    <h1>🔌 Serial Link</h1>
+    <span class="subtitle">Web Serial 可靠傳輸工具</span>
+  </div>
+
+  <!-- 連線設定 -->
+  <section class="panel">
+    <p class="panel-title">連線設定</p>
+    <div class="conn-row">
+      <div class="field">
+        <label>COM Port</label>
+        <button id="btnRequestPort" class="ghost port-select" style="width:100%;">選擇 COM Port...</button>
+      </div>
+      <div class="field" style="flex: 0 0 110px;">
+        <label for="baudSelect">Baudrate</label>
+        <select id="baudSelect">
+          <option value="9600">9600</option>
+          <option value="19200">19200</option>
+          <option value="38400">38400</option>
+          <option value="57600">57600</option>
+          <option value="115200" selected>115200</option>
+          <option value="230400">230400</option>
+          <option value="460800">460800</option>
+          <option value="921600">921600</option>
+          <option value="1000000">1000000</option>
+          <option value="1500000">1500000</option>
+          <option value="2000000">2000000</option>
+          <option value="3000000">3000000</option>
+        </select>
+      </div>
+      <div class="field" style="flex: 0 0 auto;">
+        <label>&nbsp;</label>
+        <button id="btnConnect" class="primary">開啟連線</button>
+      </div>
+      <div class="field" style="flex: 0 0 auto;">
+        <label>&nbsp;</label>
+        <span id="connStatus" class="status-pill"><span class="dot"></span><span class="label">未連線</span></span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 接收資料 -->
+  <section class="panel">
+    <p class="panel-title">接收資料</p>
+    <div class="rx-toolbar">
+      <div class="toggle-group">
+        <label class="chk"><input type="checkbox" id="chkHexDisplay"> Hex 顯示</label>
+        <label class="chk"><input type="checkbox" id="chkDisplayReceived"> 顯示接收資料</label>
+        <label class="chk"><input type="checkbox" id="chkReliable" checked> 可靠傳輸模式</label>
+      </div>
+      <button id="btnClearRx" class="ghost">清除</button>
+    </div>
+    <div id="rxView"></div>
+  </section>
+
+  <!-- 傳輸檔案 -->
+  <section class="panel">
+    <p class="panel-title">傳輸檔案</p>
+    <div class="file-row">
+      <label class="file-input-label">
+        <button id="btnPickFile" class="ghost" type="button">讀取檔案並發送</button>
+        <input type="file" id="filePicker">
+      </label>
+      <span id="logStatus" class="log-status"></span>
+    </div>
+    <div class="progress-label" id="progressLabel"></div>
+    <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+  </section>
+
+  <!-- 發送資料 -->
+  <section class="panel">
+    <p class="panel-title">發送資料</p>
+    <div class="send-row">
+      <label class="chk"><input type="checkbox" id="chkHexSend"> Hex 發送</label>
+      <input type="text" id="sendInput" placeholder="輸入文字，Enter 送出">
+      <button id="btnSend" class="primary">發送</button>
+    </div>
+  </section>
+</div>
+
+<script>
+'use strict';
+
+// ===== 協定常數（對應 Python 版 com_tool.py）=====
+const SOH = 0x01, STX = 0x02, ETX = 0x03, EOT = 0x04, ENQ = 0x05, ACK = 0x06, NAK = 0x15;
+const CHUNK_SIZE = 128;
+const MAX_RETRIES = 5;
+const ACK_TIMEOUT_MS = 200;
+
+function calculateChecksum(bytes) {
+  let c = 0;
+  for (const b of bytes) c ^= b;
+  return c;
+}
+
+function concatBytes(...arrs) {
+  const total = arrs.reduce((n, a) => n + a.length, 0);
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const a of arrs) { out.set(a, off); off += a.length; }
+  return out;
+}
+
+function bytesToHexDisplay(bytes) {
+  let s = '';
+  for (const b of bytes) s += b.toString(16).toUpperCase().padStart(2, '0') + ' ';
+  return s;
+}
+
+function parseHexInput(text) {
+  const cleaned = text.replace(/[\s-]/g, '');
+  if (cleaned.length % 2 !== 0) throw new Error('Hex 字串長度必須為偶數');
+  if (!/^[0-9a-fA-F]*$/.test(cleaned)) throw new Error('含有非法的 16 進位字元');
+  const out = new Uint8Array(cleaned.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(cleaned.substr(i * 2, 2), 16);
+  return out;
+}
+
+const utf8Encoder = new TextEncoder();
+const utf8Decoder = new TextDecoder('utf-8', { fatal: true });
+const utf8DecoderLoose = new TextDecoder('utf-8', { fatal: false });
+
+// ===== 應用程式狀態 =====
+const els = {
+  btnRequestPort: document.getElementById('btnRequestPort'),
+  baudSelect: document.getElementById('baudSelect'),
+  btnConnect: document.getElementById('btnConnect'),
+  connStatus: document.getElementById('connStatus'),
+  chkHexDisplay: document.getElementById('chkHexDisplay'),
+  chkDisplayReceived: document.getElementById('chkDisplayReceived'),
+  chkReliable: document.getElementById('chkReliable'),
+  btnClearRx: document.getElementById('btnClearRx'),
+  rxView: document.getElementById('rxView'),
+  btnPickFile: document.getElementById('btnPickFile'),
+  filePicker: document.getElementById('filePicker'),
+  logStatus: document.getElementById('logStatus'),
+  progressLabel: document.getElementById('progressLabel'),
+  progressFill: document.getElementById('progressFill'),
+  chkHexSend: document.getElementById('chkHexSend'),
+  sendInput: document.getElementById('sendInput'),
+  btnSend: document.getElementById('btnSend'),
+};
+
+const state = {
+  port: null,
+  reader: null,
+  writer: null,
+  readLoopPromise: null,
+  connected: false,
+
+  rxBuffer: new Uint8Array(0),        // 協定解析緩衝區（對應 self.rx_buffer）
+  rxDataBuffer: new Uint8Array(0),    // 累積已確認的原始資料，未解碼（對應 self.rx_data_buffer）
+  expectedSeq: 0,
+  rxFileChunks: [],                   // 目前接收中檔案的資料區塊
+  rxFileName: null,
+
+  ackWaiters: [],                     // 等待 ACK 的 {seq, resolve} 佇列（同一時間理論上只有一個在等）
+};
+
+if (!('serial' in navigator)) {
+  logSystem('錯誤: 此瀏覽器不支援 Web Serial API，請使用電腦版 Chrome/Edge，或 Android 版 Chrome。', true);
+}
+
+// ===== 畫面輔助 =====
+function appendRx(text, cls) {
+  const span = document.createElement('span');
+  if (cls) span.className = cls;
+  span.textContent = text;
+  els.rxView.appendChild(span);
+  els.rxView.scrollTop = els.rxView.scrollHeight;
+}
+
+function logSystem(text, isError) {
+  appendRx('系統: ' + text + '\n', isError ? 'err sys' : 'sys');
+}
+
+function displayBytes(bytes) {
+  if (els.chkHexDisplay.checked) {
+    appendRx(bytesToHexDisplay(bytes));
+  } else {
+    appendRx(utf8DecoderLoose.decode(bytes));
+  }
+}
+
+els.btnClearRx.addEventListener('click', () => {
+  els.rxView.textContent = '';
+});
+
+// ===== 接收緩衝輔助（bytes 拼接／裁切）=====
+function bufAppend(buf, bytes) {
+  return concatBytes(buf, bytes);
+}
+function bufSlice(buf, start) {
+  return buf.slice(start);
+}
+
+// ===== 序列埠資訊顯示 =====
+// Web Serial 基於隱私考量不提供 COM 編號，僅能顯示 USB VID/PID 供辨識裝置
+function describePort(port) {
+  if (!port) return '尚未選擇';
+  try {
+    const info = port.getInfo();
+    if (info && info.usbVendorId != null) {
+      const vid = info.usbVendorId.toString(16).toUpperCase().padStart(4, '0');
+      const pid = info.usbProductId.toString(16).toUpperCase().padStart(4, '0');
+      return 'USB VID:PID ' + vid + ':' + pid;
+    }
+  } catch (e) {}
+  return '已選擇序列埠';
+}
+
+function updatePortLabel() {
+  els.btnRequestPort.textContent = state.port ? describePort(state.port) : '選擇 COM Port...';
+}
+
+// ===== 連線 / 斷線 =====
+els.btnRequestPort.addEventListener('click', async () => {
+  try {
+    const port = await navigator.serial.requestPort();
+    state.port = port;
+    updatePortLabel();
+    logSystem('已選擇序列埠 (' + describePort(port) + ')，請按「開啟連線」');
+  } catch (e) {
+    if (e.name !== 'NotFoundError') logSystem('選擇序列埠失敗: ' + e.message, true);
+  }
+});
+
+els.btnConnect.addEventListener('click', async () => {
+  if (!state.connected) {
+    await connectSerial();
+  } else {
+    await disconnectSerial();
+  }
+});
+
+async function connectSerial() {
+  if (!state.port) {
+    try {
+      state.port = await navigator.serial.requestPort();
+      updatePortLabel();
+    } catch (e) {
+      return; // 使用者取消選擇
+    }
+  }
+  const baud = parseInt(els.baudSelect.value, 10);
+  try {
+    await state.port.open({
+      baudRate: baud,
+      dataBits: 8,
+      stopBits: 1,
+      parity: 'none',
+      flowControl: 'none', // 對應 xonxoff=False, rtscts=False
+    });
+  } catch (e) {
+    logSystem('無法開啟序列埠: ' + e.message, true);
+    return;
+  }
+
+  state.connected = true;
+  state.rxBuffer = new Uint8Array(0);
+  state.rxDataBuffer = new Uint8Array(0);
+  state.expectedSeq = 0;
+  state.rxFileName = null;
+  state.rxFileChunks = [];
+  // 清空殘留的 ACK 等待者，避免舊連線的等待被新連線的 ACK 誤觸發
+  state.ackWaiters.length = 0;
+
+  els.btnConnect.textContent = '關閉連線';
+  els.btnConnect.classList.remove('primary');
+  els.btnConnect.classList.add('danger');
+  els.connStatus.classList.add('connected');
+  els.connStatus.querySelector('.label').textContent = '已連線 ' + baud + ' bps';
+  els.baudSelect.disabled = true;
+  els.btnRequestPort.disabled = true;
+
+  logSystem('已成功開啟序列埠 (' + baud + ' bps)');
+
+  state.writer = state.port.writable.getWriter();
+  state.readLoopPromise = readLoop().catch((e) => {
+    if (state.connected) logSystem('接收迴圈中斷: ' + e.message, true);
+  });
+}
+
+async function disconnectSerial() {
+  state.connected = false;
+
+  // 讓讀取迴圈自然結束
+  try { if (state.reader) await state.reader.cancel(); } catch (e) {}
+  try { if (state.readLoopPromise) await state.readLoopPromise; } catch (e) {}
+
+  try { if (state.writer) { state.writer.releaseLock(); } } catch (e) {}
+  state.writer = null;
+
+  try { await state.port.close(); } catch (e) {}
+
+  // 清空殘留的 ACK 等待者，避免殘留狀態影響下次連線
+  state.ackWaiters.length = 0;
+
+  els.btnConnect.textContent = '開啟連線';
+  els.btnConnect.classList.remove('danger');
+  els.btnConnect.classList.add('primary');
+  els.connStatus.classList.remove('connected');
+  els.connStatus.querySelector('.label').textContent = '未連線';
+  els.baudSelect.disabled = false;
+  els.btnRequestPort.disabled = false;
+
+  logSystem('連線已關閉');
+}
+
+// ===== 讀取迴圈（對應 receive_data 背景執行緒）=====
+async function readLoop() {
+  while (state.connected && state.port.readable) {
+    state.reader = state.port.readable.getReader();
+    try {
+      while (true) {
+        const { value, done } = await state.reader.read();
+        if (done) break;
+        if (value && value.length) {
+          if (els.chkReliable.checked) {
+            processReliableData(value);
+          } else {
+            displayBytes(value);
+          }
+        }
+      }
+    } catch (e) {
+      if (state.connected) {
+        logSystem('讀取錯誤: ' + e.message + '，已重置接收緩衝區', true);
+        // 讀取中斷（如 Break 訊號）可能讓緩衝區停在半個封包，清空避免汙染下一輪解析
+        state.rxBuffer = new Uint8Array(0);
+        state.rxDataBuffer = new Uint8Array(0);
+        await sleep(50); // 避免錯誤反覆發生時形成忙迴圈
+      }
+    } finally {
+      try { state.reader.releaseLock(); } catch (e) {}
+      state.reader = null;
+    }
+  }
+}
+
+// ===== 可靠傳輸協定解析（對應 _process_reliable_data）=====
+function processReliableData(rawData) {
+  state.rxBuffer = bufAppend(state.rxBuffer, rawData);
+
+  while (state.rxBuffer.length >= 1) {
+    const firstByte = state.rxBuffer[0];
+
+    // EOT：傳輸結束
+    if (firstByte === EOT) {
+      state.rxBuffer = bufSlice(state.rxBuffer, 1);
+      forceFlushRxDataBuffer();
+      autoStopLogging();
+      continue;
+    }
+
+    if (state.rxBuffer.length < 2) break;
+
+    // ACK / NAK
+    if (firstByte === ACK) {
+      const seq = state.rxBuffer[1];
+      state.rxBuffer = bufSlice(state.rxBuffer, 2);
+      resolveAck(seq, true);
+      continue;
+    } else if (firstByte === NAK) {
+      const seq = state.rxBuffer[1];
+      state.rxBuffer = bufSlice(state.rxBuffer, 2);
+      resolveAck(seq, false);
+      continue;
+    }
+
+    // SOH（檔名封包）或 ENQ（測試封包）
+    if (firstByte === SOH || firstByte === ENQ) {
+      if (state.rxBuffer.length < 5) break;
+
+      const seq = state.rxBuffer[1];
+      const length = state.rxBuffer[2];
+      const packetSize = 3 + length + 2;
+
+      if (state.rxBuffer.length < packetSize) break;
+
+      const data = state.rxBuffer.slice(3, 3 + length);
+      const receivedChecksum = state.rxBuffer[3 + length];
+      const etx = state.rxBuffer[3 + length + 1];
+
+      if (etx !== ETX) {
+        state.rxBuffer = bufSlice(state.rxBuffer, 1);
+        continue;
+      }
+
+      const expectedChecksum = calculateChecksum(concatBytes(new Uint8Array([seq, length]), data));
+      if (receivedChecksum === expectedChecksum) {
+        sendAck(seq);
+        if (firstByte === SOH) {
+          const filename = utf8DecoderLoose.decode(data);
+          openRxFile(filename);
+        } else {
+          displayBytes(data);
+        }
+      } else {
+        sendNak(seq);
+      }
+
+      state.rxBuffer = bufSlice(state.rxBuffer, packetSize);
+      continue;
+    }
+
+    // STX（資料封包）
+    if (firstByte === STX) {
+      if (state.rxBuffer.length < 5) break;
+
+      const seq = state.rxBuffer[1];
+      const length = state.rxBuffer[2];
+
+      if (length > CHUNK_SIZE) {
+        logSystem('封包長度異常，丟棄');
+        state.rxBuffer = bufSlice(state.rxBuffer, 1);
+        continue;
+      }
+
+      const packetSize = 3 + length + 2;
+      if (state.rxBuffer.length < packetSize) break;
+
+      const data = state.rxBuffer.slice(3, 3 + length);
+      const receivedChecksum = state.rxBuffer[3 + length];
+      const etx = state.rxBuffer[3 + length + 1];
+
+      if (etx !== ETX) {
+        logSystem('封包格式錯誤 (ETX)，丟棄');
+        state.rxBuffer = bufSlice(state.rxBuffer, 1);
+        continue;
+      }
+
+      const expectedChecksum = calculateChecksum(concatBytes(new Uint8Array([seq, length]), data));
+      if (receivedChecksum === expectedChecksum) {
+        sendAck(seq);
+        if (seq === state.expectedSeq) {
+          state.rxDataBuffer = bufAppend(state.rxDataBuffer, data);
+          writeToRxFile(data);
+          flushRxDataBuffer();
+          state.expectedSeq = (seq + 1) % 256;
+        } else {
+          logSystem('封包 #' + seq + ' 重複，已忽略');
+        }
+      } else {
+        sendNak(seq);
+        logSystem('封包 #' + seq + ' 校驗失敗，要求重傳');
+      }
+
+      state.rxBuffer = bufSlice(state.rxBuffer, packetSize);
+      continue;
+    }
+
+    // 非協定起始字元，跳過尋找下一個起始碼
+    state.rxBuffer = bufSlice(state.rxBuffer, 1);
+  }
+}
+
+function resolveAck(seq, ok) {
+  // 對應 ack_event：喚醒目前等待中的那一個 waiter
+  const waiter = state.ackWaiters.shift();
+  if (waiter) waiter.resolve({ ok, seq });
+}
+
+async function sendAck(seq) {
+  await writeRaw(new Uint8Array([ACK, seq]));
+}
+async function sendNak(seq) {
+  await writeRaw(new Uint8Array([NAK, seq]));
+}
+
+async function writeRaw(bytes) {
+  if (state.writer) {
+    try { await state.writer.write(bytes); } catch (e) { /* 連線可能已關閉 */ }
+  }
+}
+
+// 等待下一個 ACK/NAK，附帶 timeout（對應 ack_event.wait(timeout=ACK_TIMEOUT)）
+function waitForAck(timeoutMs) {
+  return new Promise((resolve) => {
+    const waiter = { resolve: null };
+    const timer = setTimeout(() => {
+      const idx = state.ackWaiters.indexOf(waiter);
+      if (idx !== -1) state.ackWaiters.splice(idx, 1);
+      resolve(null); // null 代表逾時
+    }, timeoutMs);
+
+    waiter.resolve = (result) => {
+      clearTimeout(timer);
+      resolve(result);
+    };
+    state.ackWaiters.push(waiter);
+  });
+}
+
+// ===== 接收檔案（對應 _open_rx_file / _write_to_log_file / _auto_stop_logging）=====
+function openRxFile(filename) {
+  // 安全性：只取檔名本身（瀏覽器下載本就侷限於下載資料夾，此處僅避免顯示異常）
+  const safe = filename.split(/[\\/]/).pop() || ('received_' + Date.now() + '.bin');
+  state.rxFileName = safe;
+  state.rxFileChunks = [];
+  state.expectedSeq = 0;
+  state.rxDataBuffer = new Uint8Array(0);
+  els.logStatus.textContent = '接收中: ' + safe;
+  els.logStatus.className = 'log-status active';
+  logSystem('開始接收檔案 → ' + safe);
+}
+
+function writeToRxFile(data) {
+  if (state.rxFileName) {
+    state.rxFileChunks.push(data.slice());
+  }
+}
+
+function autoStopLogging() {
+  if (state.rxFileName) {
+    const blob = new Blob(state.rxFileChunks, { type: 'application/octet-stream' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = state.rxFileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+
+    els.logStatus.textContent = '接收完成: ' + state.rxFileName;
+    els.logStatus.className = 'log-status done';
+    logSystem('[可靠模式] 接收完成，檔案已下載 → ' + state.rxFileName);
+
+    state.rxFileName = null;
+    state.rxFileChunks = [];
+  } else {
+    logSystem('[可靠模式] 接收完成');
+  }
+}
+
+// ===== 顯示用緩衝（對應 _flush_rx_data_buffer / _force_flush_rx_data_buffer）=====
+function flushRxDataBuffer() {
+  if (state.rxDataBuffer.length === 0 || !els.chkDisplayReceived.checked) return;
+
+  if (els.chkHexDisplay.checked) {
+    displayBytes(state.rxDataBuffer);
+    state.rxDataBuffer = new Uint8Array(0);
+    return;
+  }
+
+  // 嘗試解碼，找出可以完整解碼的部分（處理 UTF-8 字元被切割的情況）
+  for (let i = state.rxDataBuffer.length; i > 0; i--) {
+    try {
+      const slice = state.rxDataBuffer.slice(0, i);
+      utf8Decoder.decode(slice); // fatal:true，解碼成功才會不丟錯
+      appendRx(utf8DecoderLoose.decode(slice));
+      state.rxDataBuffer = bufSlice(state.rxDataBuffer, i);
+      return;
+    } catch (e) {
+      continue;
+    }
+  }
+  // 完全無法解碼，保留等待更多資料
+}
+
+function forceFlushRxDataBuffer() {
+  if (state.rxDataBuffer.length > 0) {
+    if (els.chkDisplayReceived.checked) {
+      displayBytes(state.rxDataBuffer);
+    }
+    state.rxDataBuffer = new Uint8Array(0);
+  }
+}
+
+// ===== 發送資料（對應 send_data / _send_test_packet）=====
+els.sendInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); sendData(); }
+});
+els.btnSend.addEventListener('click', sendData);
+
+async function sendData() {
+  if (!state.connected) {
+    logSystem('請先開啟序列埠連線！', true);
+    return;
+  }
+  const textToSend = els.sendInput.value;
+  if (!textToSend) return;
+
+  let payload;
+  if (els.chkHexSend.checked) {
+    try {
+      payload = parseHexInput(textToSend);
+    } catch (e) {
+      logSystem('Hex 格式錯誤: ' + e.message, true);
+      return;
+    }
+  } else {
+    payload = utf8Encoder.encode(textToSend + '\r\n');
+  }
+
+  if (els.chkReliable.checked) {
+    els.sendInput.value = '';
+    sendTestPacket(payload); // 背景執行（不 await），對應 Python 版另開執行緒
+  } else {
+    await writeRaw(payload);
+    els.sendInput.value = '';
+  }
+}
+
+async function sendTestPacket(data) {
+  let payload = data;
+  let length = payload.length;
+  if (length > 255) {
+    payload = payload.slice(0, 255);
+    length = 255;
+  }
+  const seq = 0;
+  const checksum = calculateChecksum(concatBytes(new Uint8Array([seq, length]), payload));
+  const packet = concatBytes(new Uint8Array([ENQ, seq, length]), payload, new Uint8Array([checksum, ETX]));
+
+  for (let retry = 0; retry < MAX_RETRIES; retry++) {
+    await writeRaw(packet);
+    const result = await waitForAck(ACK_TIMEOUT_MS);
+    if (result && result.ok && result.seq === seq) return; // 成功
+    // 逾時或 NAK，重傳
+  }
+  logSystem('測試封包發送失敗', true);
+}
+
+// ===== 檔案傳送（對應 send_file / _send_file_chunked / _send_file_reliable）=====
+els.btnPickFile.addEventListener('click', () => els.filePicker.click());
+els.filePicker.addEventListener('change', async () => {
+  const file = els.filePicker.files[0];
+  els.filePicker.value = '';
+  if (!file) return;
+
+  if (!state.connected) {
+    logSystem('請先開啟序列埠連線！', true);
+    return;
+  }
+
+  const buf = new Uint8Array(await file.arrayBuffer());
+  if (els.chkReliable.checked) {
+    await sendFileReliable(buf, file.name);
+  } else {
+    await sendFileChunked(buf, file.name);
+  }
+});
+
+function updateProgress(sent, total, startTime) {
+  if (total === 0) {
+    els.progressFill.style.width = '0%';
+    els.progressLabel.textContent = '';
+    return;
+  }
+  const percent = (sent / total) * 100;
+  els.progressFill.style.width = percent + '%';
+
+  let etaStr = '';
+  if (startTime && sent > 0) {
+    const elapsed = (performance.now() - startTime) / 1000;
+    const speed = sent / elapsed;
+    const remaining = total - sent;
+    if (speed > 0) {
+      const etaSeconds = remaining / speed;
+      if (etaSeconds < 60) etaStr = ' | 剩餘: ' + etaSeconds.toFixed(0) + 's';
+      else if (etaSeconds < 3600) etaStr = ' | 剩餘: ' + (etaSeconds / 60).toFixed(1) + 'm';
+      else etaStr = ' | 剩餘: ' + (etaSeconds / 3600).toFixed(1) + 'h';
+    }
+  }
+  els.progressLabel.textContent = '已傳送: ' + sent.toLocaleString() + ' / ' + total.toLocaleString() +
+    ' bytes (' + percent.toFixed(1) + '%)' + etaStr;
+}
+
+async function sendFileChunked(data, fileName) {
+  const total = data.length;
+  let sent = 0;
+  const startTime = performance.now();
+
+  logSystem('開始發送檔案 ' + fileName + ' (' + total + ' bytes)');
+  updateProgress(0, total, startTime);
+
+  try {
+    while (sent < total) {
+      const chunk = data.slice(sent, sent + CHUNK_SIZE);
+      await writeRaw(chunk);
+      sent += chunk.length;
+      updateProgress(sent, total, startTime);
+      await sleep(10);
+    }
+    updateProgress(total, total, startTime);
+    logSystem('檔案發送完成');
+  } catch (e) {
+    logSystem('檔案發送失敗: ' + e.message, true);
+  }
+}
+
+async function sendFileReliable(data, fileName) {
+  const total = data.length;
+  let sent = 0;
+  let seq = 0;
+  let retriesTotal = 0;
+  const startTime = performance.now();
+
+  logSystem('[可靠模式] 開始發送檔案 ' + fileName + ' (' + total.toLocaleString() + ' bytes)');
+
+  const filenameOk = await sendFilenamePacket(fileName);
+  if (!filenameOk) {
+    logSystem('檔名發送失敗', true);
+    return;
+  }
+
+  updateProgress(0, total, startTime);
+
+  try {
+    while (sent < total) {
+      const chunk = data.slice(sent, sent + CHUNK_SIZE);
+      const packet = buildPacket(seq, chunk);
+      let success = false;
+
+      for (let retry = 0; retry < MAX_RETRIES; retry++) {
+        await writeRaw(packet);
+        const result = await waitForAck(ACK_TIMEOUT_MS);
+
+        if (result && result.ok && result.seq === seq) {
+          success = true;
+          break;
+        } else if (result) {
+          retriesTotal++;
+          logSystem('封包 #' + seq + ' 重傳 (' + (retry + 1) + '/' + MAX_RETRIES + ')');
+        } else {
+          retriesTotal++;
+          logSystem('封包 #' + seq + ' 逾時，重傳 (' + (retry + 1) + '/' + MAX_RETRIES + ')');
+        }
+      }
+
+      if (!success) {
+        updateProgress(0, 0, null);
+        logSystem('封包 #' + seq + ' 傳送失敗，已達最大重傳次數', true);
+        return;
+      }
+
+      sent += chunk.length;
+      seq = (seq + 1) % 256;
+      updateProgress(sent, total, startTime);
+    }
+
+    await writeRaw(new Uint8Array([EOT]));
+
+    const elapsed = (performance.now() - startTime) / 1000;
+    const speed = elapsed > 0 ? total / elapsed : 0;
+    updateProgress(total, total, startTime);
+    logSystem('[可靠模式] 檔案發送完成 (耗時: ' + elapsed.toFixed(1) + 's, 速度: ' +
+      (speed / 1024).toFixed(1) + ' KB/s, 重傳: ' + retriesTotal + ')');
+  } catch (e) {
+    logSystem('檔案發送失敗: ' + e.message, true);
+  }
+}
+
+function buildPacket(seq, data) {
+  const length = data.length;
+  const checksum = calculateChecksum(concatBytes(new Uint8Array([seq, length]), data));
+  return concatBytes(new Uint8Array([STX, seq, length]), data, new Uint8Array([checksum, ETX]));
+}
+
+function buildFilenamePacket(filename) {
+  const data = utf8Encoder.encode(filename);
+  const length = data.length;
+  const seq = 0;
+  const checksum = calculateChecksum(concatBytes(new Uint8Array([seq, length]), data));
+  return concatBytes(new Uint8Array([SOH, seq, length]), data, new Uint8Array([checksum, ETX]));
+}
+
+async function sendFilenamePacket(filename) {
+  const packet = buildFilenamePacket(filename);
+
+  for (let retry = 0; retry < MAX_RETRIES; retry++) {
+    await writeRaw(packet);
+    const result = await waitForAck(ACK_TIMEOUT_MS);
+
+    if (result && result.ok && result.seq === 0) {
+      return true;
+    } else if (result) {
+      logSystem('檔名封包重傳 (' + (retry + 1) + '/' + MAX_RETRIES + ')');
+    } else {
+      logSystem('檔名封包逾時，重傳 (' + (retry + 1) + '/' + MAX_RETRIES + ')');
+    }
+  }
+  return false;
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// 關閉分頁前嘗試釋放序列埠
+window.addEventListener('beforeunload', () => {
+  try { if (state.port) state.port.close(); } catch (e) {}
+});
+</script>
