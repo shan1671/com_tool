@@ -348,6 +348,10 @@ input[type="file"] { display: none; }
         <label>&nbsp;</label>
         <button id="btnFtdiFallback" class="ghost">改用 FTDI (WebUSB) — 僅限 Android，實驗性功能</button>
       </div>
+      <div class="field" style="flex: 0 0 auto;">
+        <label>&nbsp;</label>
+        <label class="chk"><input type="checkbox" id="chkFtdiDebug"> 除錯模式</label>
+      </div>
     </div>
   </section>
 
@@ -549,6 +553,10 @@ const FtdiWebUsb = (() => {
           try {
             const result = await self.usbDevice.transferIn(self.endpointIn, 4096);
             const buf = new Uint8Array(result.data.buffer);
+            if (FtdiWebUsb.debug) {
+              FtdiWebUsb.debugLog('transferIn status=' + result.status + ' len=' + buf.length +
+                (buf.length ? ' bytes=' + Array.from(buf.slice(0, Math.min(buf.length, 16))).map(b => b.toString(16).padStart(2, '0')).join(' ') : ''));
+            }
             // FTDI 每 64 bytes 為一個區塊，各區塊開頭 2 bytes 為 modem/line status，需逐區塊剝除
             const chunks = [];
             for (let off = 0; off < buf.length; off += 64) {
@@ -564,6 +572,7 @@ const FtdiWebUsb = (() => {
               controller.enqueue(merged);
             }
           } catch (e) {
+            if (FtdiWebUsb.debug) FtdiWebUsb.debugLog('transferIn error: ' + e.message);
             if (!self._cancelled) controller.error(e);
           }
         },
@@ -596,7 +605,14 @@ const FtdiWebUsb = (() => {
     return new FtdiUsbPort(usbDevice);
   }
 
-  return { requestPort };
+  return {
+    requestPort,
+    debug: false,            // 開啟後，每次 transferIn 的原始結果會輸出到系統 log，供除錯用
+    debugLog(msg) {
+      console.log('[FtdiWebUsb] ' + msg);
+      if (typeof logSystem === 'function') logSystem('[FTDI除錯] ' + msg);
+    },
+  };
 })();
 
 // ===== 應用程式狀態 =====
@@ -604,6 +620,7 @@ const els = {
   btnRequestPort: document.getElementById('btnRequestPort'),
   ftdiFallbackRow: document.getElementById('ftdiFallbackRow'),
   btnFtdiFallback: document.getElementById('btnFtdiFallback'),
+  chkFtdiDebug: document.getElementById('chkFtdiDebug'),
   baudSelect: document.getElementById('baudSelect'),
   btnConnect: document.getElementById('btnConnect'),
   connStatus: document.getElementById('connStatus'),
@@ -716,6 +733,7 @@ els.btnRequestPort.addEventListener('click', async () => {
 });
 
 els.btnFtdiFallback.addEventListener('click', async () => {
+  FtdiWebUsb.debug = els.chkFtdiDebug.checked;
   try {
     const port = await FtdiWebUsb.requestPort();
     state.port = port;
@@ -725,6 +743,10 @@ els.btnFtdiFallback.addEventListener('click', async () => {
   } catch (e) {
     if (e.name !== 'NotFoundError') logSystem('選擇 FTDI 裝置失敗: ' + e.message, true);
   }
+});
+
+els.chkFtdiDebug.addEventListener('change', () => {
+  FtdiWebUsb.debug = els.chkFtdiDebug.checked;
 });
 
 els.btnConnect.addEventListener('click', async () => {
