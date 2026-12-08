@@ -577,7 +577,9 @@ const FtdiWebUsb = (() => {
                 controller.enqueue(merged);
                 return; // 這次真的拿到資料了，交還控制權給 streams
               }
-              // 只有心跳包，沒有實際資料，繼續迴圈再試一次
+              // 只有心跳包，沒有實際資料。短暫延遲後再試，避免無資料時過度密集
+              // 呼叫 transferIn 耗用資源；延遲遠小於協定的 ACK_TIMEOUT，不影響即時性
+              await new Promise((r) => setTimeout(r, 5));
             } catch (e) {
               if (FtdiWebUsb.debug) FtdiWebUsb.debugLog('transferIn error: ' + e.message);
               if (!self._cancelled) controller.error(e);
@@ -599,9 +601,10 @@ const FtdiWebUsb = (() => {
     }
 
     async close() {
-      // 已知限制：WebUSB 沒有對應 Web Serial reader.cancel() 的機制可中斷進行中的
-      // transferIn()，若斷線當下剛好卡在等待資料，實際關閉可能延遲到下一筆資料
-      // 進來或逾時為止。暴露性測試階段暫不處理，待連線本身驗證可行後再改善。
+      // 已知限制：WebUSB 沒有對應 Web Serial reader.cancel() 的機制可中斷進行中
+      // 的 transferIn()。由於 FTDI latency timer 設為 1ms，閒置時裝置通常很快
+      // 就會回應心跳包，_cancelled 旗標會在下一輪迴圈頂端被檢查到，實務上延遲
+      // 很小；但若斷線當下剛好卡在等待裝置回應，仍可能有短暫延遲。
       this._cancelled = true;
       try { await this.usbDevice.close(); } catch (e) {}
     }
