@@ -549,32 +549,42 @@ const FtdiWebUsb = (() => {
 
       this.readable = new ReadableStream({
         async pull(controller) {
-          if (self._cancelled) { controller.close(); return; }
-          try {
-            const result = await self.usbDevice.transferIn(self.endpointIn, 4096);
-            const buf = new Uint8Array(result.data.buffer);
-            if (FtdiWebUsb.debug) {
-              FtdiWebUsb.debugLog('transferIn status=' + result.status + ' len=' + buf.length +
-                (buf.length ? ' bytes=' + Array.from(buf.slice(0, Math.min(buf.length, 16))).map(b => b.toString(16).padStart(2, '0')).join(' ') : ''));
+          // FTDI 在閒置時仍會定期送出僅含 2-byte modem/line status 的心跳包。
+          // 這種「沒有實際資料」的情況不能直接讓 pull() 結束不 enqueue 任何東西
+          // ——部分瀏覽器實作下，streams 不會保證因此立即再次呼叫 pull()，
+          // 導致讀取迴圈卡住。因此這裡持續重試 transferIn，直到真的抓到資料、
+          // 連線被取消、或發生錯誤為止。
+          while (!self._cancelled) {
+            try {
+              const result = await self.usbDevice.transferIn(self.endpointIn, 4096);
+              const buf = new Uint8Array(result.data.buffer);
+              if (FtdiWebUsb.debug) {
+                FtdiWebUsb.debugLog('transferIn status=' + result.status + ' len=' + buf.length +
+                  (buf.length ? ' bytes=' + Array.from(buf.slice(0, Math.min(buf.length, 16))).map(b => b.toString(16).padStart(2, '0')).join(' ') : ''));
+              }
+              // FTDI 每 64 bytes 為一個區塊，各區塊開頭 2 bytes 為 modem/line status，需逐區塊剝除
+              const chunks = [];
+              for (let off = 0; off < buf.length; off += 64) {
+                const block = buf.subarray(off, Math.min(off + 64, buf.length));
+                if (block.length > 2) chunks.push(block.subarray(2));
+              }
+              if (chunks.length) {
+                let total = 0;
+                for (const c of chunks) total += c.length;
+                const merged = new Uint8Array(total);
+                let pos = 0;
+                for (const c of chunks) { merged.set(c, pos); pos += c.length; }
+                controller.enqueue(merged);
+                return; // 這次真的拿到資料了，交還控制權給 streams
+              }
+              // 只有心跳包，沒有實際資料，繼續迴圈再試一次
+            } catch (e) {
+              if (FtdiWebUsb.debug) FtdiWebUsb.debugLog('transferIn error: ' + e.message);
+              if (!self._cancelled) controller.error(e);
+              return;
             }
-            // FTDI 每 64 bytes 為一個區塊，各區塊開頭 2 bytes 為 modem/line status，需逐區塊剝除
-            const chunks = [];
-            for (let off = 0; off < buf.length; off += 64) {
-              const block = buf.subarray(off, Math.min(off + 64, buf.length));
-              if (block.length > 2) chunks.push(block.subarray(2));
-            }
-            if (chunks.length) {
-              let total = 0;
-              for (const c of chunks) total += c.length;
-              const merged = new Uint8Array(total);
-              let pos = 0;
-              for (const c of chunks) { merged.set(c, pos); pos += c.length; }
-              controller.enqueue(merged);
-            }
-          } catch (e) {
-            if (FtdiWebUsb.debug) FtdiWebUsb.debugLog('transferIn error: ' + e.message);
-            if (!self._cancelled) controller.error(e);
           }
+          controller.close();
         },
         cancel() {
           self._cancelled = true;
