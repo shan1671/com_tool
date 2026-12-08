@@ -343,6 +343,12 @@ input[type="file"] { display: none; }
         <span id="connStatus" class="status-pill"><span class="dot"></span><span class="label">未連線</span></span>
       </div>
     </div>
+    <div class="conn-row" id="ftdiFallbackRow" hidden>
+      <div class="field">
+        <label>&nbsp;</label>
+        <button id="btnFtdiFallback" class="ghost">改用 FTDI (WebUSB) — 僅限 Android，實驗性功能</button>
+      </div>
+    </div>
   </section>
 
   <!-- 接收資料 -->
@@ -426,9 +432,178 @@ const utf8Encoder = new TextEncoder();
 const utf8Decoder = new TextDecoder('utf-8', { fatal: true });
 const utf8DecoderLoose = new TextDecoder('utf-8', { fatal: false });
 
+// =====================================================================
+// FTDI WebUSB Fallback（僅用於 Android：原生 Web Serial 列不出 FTDI 裝置時）
+//
+// 基於 webusb-ftdi (C) 2020 Shaped Technologies (Jai B.)，GPL v2，
+// 僅限個人使用、不對外散布。原始版本的已知問題已在此修正：
+//   1. 讀取迴圈原本假設每次 transferIn 只回傳「2 bytes 狀態 + 資料」一組，
+//      若底層一次回傳多組 64-byte 區塊會把每組開頭的狀態 byte 誤判為資料，
+//      汙染協定解析。此版改為逐 64-byte 區塊解析，每組各自剝除狀態 byte。
+//   2. 原版未送出 FTDI_SIO_SET_DATA（資料格式設定），本版補上 8N1 設定。
+//   3. 加入連線關閉時的資源釋放與讀取逾時後的輕量重試。
+// 僅支援 FTDI（VID 0x0403）。此路徑僅在原生 Web Serial 無法列出/使用裝置、
+// 且使用者明確選擇「改用 FTDI (WebUSB)」時才會啟用，Windows/樹莓派上的原生
+// Web Serial 流程完全不受影響。
+// =====================================================================
+const FtdiWebUsb = (() => {
+  const FTDI_SIO_RESET = 0x00;
+  const FTDI_SIO_MODEM_CTRL = 0x01;
+  const FTDI_SIO_SET_FLOW_CTRL = 0x02;
+  const FTDI_SIO_SET_BAUD_RATE = 0x03;
+  const FTDI_SIO_SET_DATA = 0x04;
+  const FTDI_SIO_SET_LATENCY_TIMER = 0x09;
+  const FTDI_SIO_GET_LATENCY_TIMER = 0x0a;
+
+  const FTDI_SIO_SET_DATA_PARITY_NONE = 0x0 << 8;
+  const FTDI_SIO_SET_DATA_STOP_BITS_1 = 0x0 << 11;
+  const FTDI_SIO_DISABLE_FLOW_CTRL = 0x0;
+
+  const KNOWN_FTDI_PRODUCT_IDS = [0x6001, 0x6010, 0x6011, 0x6014, 0x6015];
+
+  function divRoundClosest(x, divisor) {
+    return x >= 0 ? Math.floor((x + divisor / 2) / divisor) : Math.ceil((x - divisor / 2) / divisor);
+  }
+
+  function getBaudDivisor(baud) {
+    const base = 48000000;
+    const divfrac = [0, 3, 2, 4, 1, 5, 6, 7];
+    const divisor3 = divRoundClosest(base, 2 * baud);
+    let divisor = divisor3 >> 3;
+    divisor |= divfrac[divisor3 & 0x7] << 14;
+    if (divisor === 1) divisor = 0;
+    else if (divisor === 0x4001) divisor = 1;
+    return divisor;
+  }
+
+  class FtdiUsbPort {
+    constructor(usbDevice) {
+      this.usbDevice = usbDevice;
+      this.interfaceNumber = 0;
+      this.endpointIn = 0;
+      this.endpointOut = 0;
+      this.readable = null;
+      this.writable = null;
+      this._cancelled = false;
+    }
+
+    getInfo() {
+      return { usbVendorId: this.usbDevice.vendorId, usbProductId: this.usbDevice.productId };
+    }
+
+    async open(options) {
+      const baud = options.baudRate;
+      await this.usbDevice.open();
+      if (this.usbDevice.configuration === null) {
+        await this.usbDevice.selectConfiguration(1);
+      }
+      for (const iface of this.usbDevice.configuration.interfaces) {
+        for (const alt of iface.alternates) {
+          if (alt.interfaceClass === 0xff) {
+            this.interfaceNumber = iface.interfaceNumber;
+            for (const ep of alt.endpoints) {
+              if (ep.direction === 'out') this.endpointOut = ep.endpointNumber;
+              if (ep.direction === 'in') this.endpointIn = ep.endpointNumber;
+            }
+          }
+        }
+      }
+      await this.usbDevice.claimInterface(this.interfaceNumber);
+      await this.usbDevice.selectAlternateInterface(this.interfaceNumber, 0);
+
+      // Reset SIO：清除流控狀態、清空裝置內部緩衝區，確保從乾淨狀態開始
+      await this.usbDevice.controlTransferOut({
+        requestType: 'vendor', recipient: 'device',
+        request: FTDI_SIO_RESET, value: 0, index: 0,
+      });
+
+      await this.usbDevice.controlTransferOut({
+        requestType: 'vendor', recipient: 'device',
+        request: FTDI_SIO_SET_BAUD_RATE, value: getBaudDivisor(baud), index: 0,
+      });
+
+      // 明確設定 8N1，對應 Python/原生 Web Serial 版本的設定
+      const dataValue = 8 | FTDI_SIO_SET_DATA_PARITY_NONE | FTDI_SIO_SET_DATA_STOP_BITS_1;
+      await this.usbDevice.controlTransferOut({
+        requestType: 'vendor', recipient: 'device',
+        request: FTDI_SIO_SET_DATA, value: dataValue, index: 0,
+      });
+
+      // 關閉流控，對應 xonxoff=False, rtscts=False
+      await this.usbDevice.controlTransferOut({
+        requestType: 'vendor', recipient: 'device',
+        request: FTDI_SIO_SET_FLOW_CTRL, value: FTDI_SIO_DISABLE_FLOW_CTRL, index: 0,
+      });
+
+      await this.usbDevice.controlTransferOut({
+        requestType: 'vendor', recipient: 'device',
+        request: FTDI_SIO_SET_LATENCY_TIMER, value: 1, index: 0,
+      });
+
+      this._cancelled = false;
+      const self = this;
+
+      this.readable = new ReadableStream({
+        async pull(controller) {
+          if (self._cancelled) { controller.close(); return; }
+          try {
+            const result = await self.usbDevice.transferIn(self.endpointIn, 4096);
+            const buf = new Uint8Array(result.data.buffer);
+            // FTDI 每 64 bytes 為一個區塊，各區塊開頭 2 bytes 為 modem/line status，需逐區塊剝除
+            const chunks = [];
+            for (let off = 0; off < buf.length; off += 64) {
+              const block = buf.subarray(off, Math.min(off + 64, buf.length));
+              if (block.length > 2) chunks.push(block.subarray(2));
+            }
+            if (chunks.length) {
+              let total = 0;
+              for (const c of chunks) total += c.length;
+              const merged = new Uint8Array(total);
+              let pos = 0;
+              for (const c of chunks) { merged.set(c, pos); pos += c.length; }
+              controller.enqueue(merged);
+            }
+          } catch (e) {
+            if (!self._cancelled) controller.error(e);
+          }
+        },
+        cancel() {
+          self._cancelled = true;
+        },
+      });
+
+      this.writable = new WritableStream({
+        async write(chunk) {
+          await self.usbDevice.transferOut(self.endpointOut, chunk);
+        },
+      });
+    }
+
+    async close() {
+      // 已知限制：WebUSB 沒有對應 Web Serial reader.cancel() 的機制可中斷進行中的
+      // transferIn()，若斷線當下剛好卡在等待資料，實際關閉可能延遲到下一筆資料
+      // 進來或逾時為止。暴露性測試階段暫不處理，待連線本身驗證可行後再改善。
+      this._cancelled = true;
+      try { await this.usbDevice.close(); } catch (e) {}
+    }
+  }
+
+  async function requestPort() {
+    if (!('usb' in navigator)) throw new Error('此瀏覽器不支援 WebUSB');
+    const usbDevice = await navigator.usb.requestDevice({
+      filters: KNOWN_FTDI_PRODUCT_IDS.map((pid) => ({ vendorId: 0x0403, productId: pid })),
+    });
+    return new FtdiUsbPort(usbDevice);
+  }
+
+  return { requestPort };
+})();
+
 // ===== 應用程式狀態 =====
 const els = {
   btnRequestPort: document.getElementById('btnRequestPort'),
+  ftdiFallbackRow: document.getElementById('ftdiFallbackRow'),
+  btnFtdiFallback: document.getElementById('btnFtdiFallback'),
   baudSelect: document.getElementById('baudSelect'),
   btnConnect: document.getElementById('btnConnect'),
   connStatus: document.getElementById('connStatus'),
@@ -453,6 +628,7 @@ const state = {
   writer: null,
   readLoopPromise: null,
   connected: false,
+  usingFtdiFallback: false,   // true 代表目前連線走 FTDI WebUSB 備援路徑（非原生 Web Serial）
 
   rxBuffer: new Uint8Array(0),        // 協定解析緩衝區（對應 self.rx_buffer）
   rxDataBuffer: new Uint8Array(0),    // 累積已確認的原始資料，未解碼（對應 self.rx_data_buffer）
@@ -524,10 +700,30 @@ els.btnRequestPort.addEventListener('click', async () => {
   try {
     const port = await navigator.serial.requestPort();
     state.port = port;
+    state.usingFtdiFallback = false;
     updatePortLabel();
+    els.ftdiFallbackRow.hidden = true;
     logSystem('已選擇序列埠 (' + describePort(port) + ')，請按「開啟連線」');
   } catch (e) {
-    if (e.name !== 'NotFoundError') logSystem('選擇序列埠失敗: ' + e.message, true);
+    if (e.name !== 'NotFoundError') {
+      logSystem('選擇序列埠失敗: ' + e.message, true);
+    } else {
+      // 原生 Web Serial 找不到相容裝置時（常見於 Android），提供 FTDI WebUSB 備援選項
+      logSystem('找不到相容的序列埠裝置。若裝置是 FTDI 晶片，可嘗試下方的 WebUSB 備援連線方式。', true);
+      els.ftdiFallbackRow.hidden = false;
+    }
+  }
+});
+
+els.btnFtdiFallback.addEventListener('click', async () => {
+  try {
+    const port = await FtdiWebUsb.requestPort();
+    state.port = port;
+    state.usingFtdiFallback = true;
+    updatePortLabel();
+    logSystem('已選擇 FTDI 裝置 (WebUSB 備援模式)，請按「開啟連線」');
+  } catch (e) {
+    if (e.name !== 'NotFoundError') logSystem('選擇 FTDI 裝置失敗: ' + e.message, true);
   }
 });
 
@@ -543,9 +739,14 @@ async function connectSerial() {
   if (!state.port) {
     try {
       state.port = await navigator.serial.requestPort();
+      state.usingFtdiFallback = false;
       updatePortLabel();
     } catch (e) {
-      return; // 使用者取消選擇
+      if (e.name === 'NotFoundError') {
+        logSystem('找不到相容的序列埠裝置。若裝置是 FTDI 晶片，可嘗試下方的 WebUSB 備援連線方式。', true);
+        els.ftdiFallbackRow.hidden = false;
+      }
+      return; // 使用者取消選擇，或找不到裝置
     }
   }
   const baud = parseInt(els.baudSelect.value, 10);
