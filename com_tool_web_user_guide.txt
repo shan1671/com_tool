@@ -1,0 +1,4 @@
+## Windows: 
+    開啟local http server:  python -m http.server
+    使用chrome或edge開啟網址:  http://localhost:8000/
+    直接雙點擊com_tool_web.html也可以使用
