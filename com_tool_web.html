@@ -114,11 +114,53 @@ h1 {
 }
 
 /* --- 連線設定 --- */
-.conn-row {
+.conn-layout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  align-items: center;
+}
+.conn-ports {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 0 1 340px;
+  min-width: 0;
+}
+.conn-ports > label {
+  font-size: 0.72rem;
+  color: var(--text-dim);
+}
+.conn-ports .port-select {
+  width: 100%;
+}
+.conn-ftdi-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+.conn-ftdi-row .port-select {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+.webusb-chip-select {
+  flex: 0 0 auto;
+  width: auto;
+  padding: 9px 6px;
+  font-size: 0.78rem;
+}
+.conn-ftdi-row .chk {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.conn-settings {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
   align-items: flex-end;
+  margin-top: -10px; /* 微調往上移，更貼近兩個連線按鈕的視覺中心 */
 }
 .field {
   display: flex;
@@ -178,6 +220,7 @@ button.port-select {
   white-space: normal;
   word-break: break-word;
   text-align: left;
+  width: 100%;
 }
 
 .status-pill {
@@ -295,7 +338,7 @@ button.port-select {
 input[type="file"] { display: none; }
 
 @media (max-width: 480px) {
-  .conn-row { flex-direction: column; align-items: stretch; }
+  .conn-settings { flex-direction: column; align-items: stretch; }
   .field { flex: 1 1 auto; }
   #rxView { height: 200px; }
 }
@@ -312,45 +355,45 @@ input[type="file"] { display: none; }
   <!-- 連線設定 -->
   <section class="panel">
     <p class="panel-title">連線設定</p>
-    <div class="conn-row">
-      <div class="field">
+    <div class="conn-layout">
+      <div class="conn-ports">
         <label>COM Port</label>
-        <button id="btnRequestPort" class="ghost port-select" style="width:100%;">選擇 COM Port...</button>
+        <button id="btnRequestPort" class="ghost port-select">Windows/Linux (Web Serial)...</button>
+        <div class="conn-ftdi-row">
+          <button id="btnFtdiFallback" class="ghost port-select">Android (WebUSB)</button>
+          <select id="webusbChipSelect" class="webusb-chip-select">
+            <option value="ftdi">FTDI</option>
+            <option value="prolific">Prolific</option>
+          </select>
+          <label class="chk"><input type="checkbox" id="chkFtdiDebug"> 除錯模式</label>
+        </div>
       </div>
-      <div class="field" style="flex: 0 0 110px;">
-        <label for="baudSelect">Baudrate</label>
-        <select id="baudSelect">
-          <option value="9600">9600</option>
-          <option value="19200">19200</option>
-          <option value="38400">38400</option>
-          <option value="57600">57600</option>
-          <option value="115200" selected>115200</option>
-          <option value="230400">230400</option>
-          <option value="460800">460800</option>
-          <option value="921600">921600</option>
-          <option value="1000000">1000000</option>
-          <option value="1500000">1500000</option>
-          <option value="2000000">2000000</option>
-          <option value="3000000">3000000</option>
-        </select>
-      </div>
-      <div class="field" style="flex: 0 0 auto;">
-        <label>&nbsp;</label>
-        <button id="btnConnect" class="primary">開啟連線</button>
-      </div>
-      <div class="field" style="flex: 0 0 auto;">
-        <label>&nbsp;</label>
-        <span id="connStatus" class="status-pill"><span class="dot"></span><span class="label">未連線</span></span>
-      </div>
-    </div>
-    <div class="conn-row" id="ftdiFallbackRow" hidden>
-      <div class="field">
-        <label>&nbsp;</label>
-        <button id="btnFtdiFallback" class="ghost">改用 FTDI (WebUSB) — 僅限 Android，實驗性功能</button>
-      </div>
-      <div class="field" style="flex: 0 0 auto;">
-        <label>&nbsp;</label>
-        <label class="chk"><input type="checkbox" id="chkFtdiDebug"> 除錯模式</label>
+      <div class="conn-settings">
+        <div class="field" style="flex: 0 0 110px;">
+          <label for="baudSelect">Baudrate</label>
+          <select id="baudSelect">
+            <option value="9600">9600</option>
+            <option value="19200">19200</option>
+            <option value="38400">38400</option>
+            <option value="57600">57600</option>
+            <option value="115200" selected>115200</option>
+            <option value="230400">230400</option>
+            <option value="460800">460800</option>
+            <option value="921600">921600</option>
+            <option value="1000000">1000000</option>
+            <option value="1500000">1500000</option>
+            <option value="2000000">2000000</option>
+            <option value="3000000">3000000</option>
+          </select>
+        </div>
+        <div class="field" style="flex: 0 0 auto;">
+          <label>&nbsp;</label>
+          <button id="btnConnect" class="primary">開啟連線</button>
+        </div>
+        <div class="field" style="flex: 0 0 auto;">
+          <label>&nbsp;</label>
+          <span id="connStatus" class="status-pill"><span class="dot"></span><span class="label">未連線</span></span>
+        </div>
       </div>
     </div>
   </section>
@@ -554,9 +597,21 @@ const FtdiWebUsb = (() => {
           // ——部分瀏覽器實作下，streams 不會保證因此立即再次呼叫 pull()，
           // 導致讀取迴圈卡住。因此這裡持續重試 transferIn，直到真的抓到資料、
           // 連線被取消、或發生錯誤為止。
+          //
+          // 重要：單次 transferIn 失敗（USB 匯流排偶發忙碌、短暫逾時等）不能
+          // 讓整個 ReadableStream 進入 error 狀態——一旦呼叫 controller.error()，
+          // 這個 stream 物件就永久損毀，之後 readLoop() 重新 getReader() 也無法
+          // 恢復讀取，只會不斷立即重新拋出同一個錯誤，造成連線「看似還在重
+          // 試」但實際上永遠收不到資料。協定本身已有 ACK/重傳機制處理資料遺
+          // 失，底層偶發錯誤應視為「這次沒讀到」而非「連線已死」，因此這裡吞
+          // 下錯誤繼續重試，只有連續失敗累積到一定次數（代表裝置可能真的斷
+          // 線）才真正回報錯誤。
+          let consecutiveErrors = 0;
+          const MAX_CONSECUTIVE_ERRORS = 20;
           while (!self._cancelled) {
             try {
               const result = await self.usbDevice.transferIn(self.endpointIn, 4096);
+              consecutiveErrors = 0;
               const buf = new Uint8Array(result.data.buffer);
               if (FtdiWebUsb.debug) {
                 FtdiWebUsb.debugLog('transferIn status=' + result.status + ' len=' + buf.length +
@@ -581,9 +636,17 @@ const FtdiWebUsb = (() => {
               // 呼叫 transferIn 耗用資源；延遲遠小於協定的 ACK_TIMEOUT，不影響即時性
               await new Promise((r) => setTimeout(r, 5));
             } catch (e) {
-              if (FtdiWebUsb.debug) FtdiWebUsb.debugLog('transferIn error: ' + e.message);
-              if (!self._cancelled) controller.error(e);
-              return;
+              consecutiveErrors++;
+              if (FtdiWebUsb.debug) {
+                FtdiWebUsb.debugLog('transferIn error (' + consecutiveErrors + '/' + MAX_CONSECUTIVE_ERRORS + '): ' + e.message);
+              }
+              if (self._cancelled) return;
+              if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+                controller.error(e);
+                return;
+              }
+              // 偶發錯誤，短暫延遲後繼續重試，不終結整個 stream
+              await new Promise((r) => setTimeout(r, 20));
             }
           }
           controller.close();
@@ -593,9 +656,27 @@ const FtdiWebUsb = (() => {
         },
       });
 
+      // write() 若直接拋出例外，WritableStream 會永久進入 error 狀態，之後
+      // 每次 write() 都會立即重新拋出同一個錯誤（即使底層裝置其實已恢復正
+      // 常）。這會讓 ACK/NAK 從此完全送不出去，而上層 writeRaw() 用 try/catch
+      // 靜默吞掉錯誤，不會顯示任何訊息，表現就是「接收端突然完全沒反應」。
+      // 因此這裡對偶發的 transferOut 失敗做有限次數的重試，只有真的連續失
+      // 敗才讓錯誤往外拋。
       this.writable = new WritableStream({
         async write(chunk) {
-          await self.usbDevice.transferOut(self.endpointOut, chunk);
+          const MAX_WRITE_RETRIES = 5;
+          for (let attempt = 0; attempt < MAX_WRITE_RETRIES; attempt++) {
+            try {
+              await self.usbDevice.transferOut(self.endpointOut, chunk);
+              return;
+            } catch (e) {
+              if (FtdiWebUsb.debug) {
+                FtdiWebUsb.debugLog('transferOut error (attempt ' + (attempt + 1) + '/' + MAX_WRITE_RETRIES + '): ' + e.message);
+              }
+              if (attempt === MAX_WRITE_RETRIES - 1) throw e;
+              await new Promise((r) => setTimeout(r, 20));
+            }
+          }
         },
       });
     }
@@ -628,11 +709,250 @@ const FtdiWebUsb = (() => {
   };
 })();
 
+// =====================================================================
+// Prolific PL2303 WebUSB Fallback（僅用於 Android：原生 Web Serial 列不出
+// Prolific 裝置時）
+//
+// 參考 Linux 核心 drivers/usb/serial/pl2303.c（GPL-2.0）的協定邏輯重新以
+// JavaScript 實作，非直接移植程式碼。目前僅驗證過 PL2303 HX（VID 0x067B,
+// PID 0x2303）這個型號，其初始化序列走「非 LEGACY、非 HXN、非 MP」的通用
+// 分支；其他世代（TA/TB/EA/RA/HXN 等）的初始化流程不同，尚未支援，若裝置
+// 實際是這些較新型號，連線可能無法正常運作或行為異常。
+//
+// 與 FTDI 的關鍵協定差異：
+//   1. Bulk IN 端點收到的是純資料，沒有狀態位元組前綴（FTDI 每 64 bytes
+//      開頭有 2 bytes 狀態；PL2303 的線路狀態走獨立的 interrupt 端點，不
+//      混在資料流裡），讀取邏輯因此比 FTDI 簡單。
+//   2. 鮑率/資料格式透過標準 USB CDC class request SET_LINE_CODING (0x20)
+//      設定，而非 vendor-specific 指令；DTR/RTS 透過標準 CDC
+//      SET_CONTROL_LINE_STATE (0x22) 設定。
+//   3. 連線建立前需要送出一組 vendor read/write 的初始化「喚醒」序列
+//      （對應 pl2303_startup），開啟時再送兩個 vendor_write（對應
+//      pl2303_open），兩者皆為 HX 專屬的指令值。
+//   4. 本實作不處理 interrupt 端點（線路狀態回報），因為協定不依賴 CTS/
+//      DSR 等硬體流控狀態；僅做 bulk in/out 的資料收發。
+// =====================================================================
+const Pl2303WebUsb = (() => {
+  const VENDOR_READ_REQUEST = 0x01;
+  const VENDOR_READ_REQUEST_TYPE = 0xc0; // device-to-host, vendor, device
+  const VENDOR_WRITE_REQUEST = 0x01;
+  const VENDOR_WRITE_REQUEST_TYPE = 0x40; // host-to-device, vendor, device
+
+  const SET_LINE_REQUEST = 0x20;          // CDC SET_LINE_CODING
+  const SET_LINE_REQUEST_TYPE = 0x21;     // class, host-to-device, interface
+  const SET_CONTROL_REQUEST = 0x22;       // CDC SET_CONTROL_LINE_STATE
+  const SET_CONTROL_REQUEST_TYPE = 0x21;  // class, host-to-device, interface
+  const CONTROL_DTR = 0x01;
+  const CONTROL_RTS = 0x02;
+
+  // 目前僅驗證過標準 PL2303（含 HX）的 VID:PID，新款變體（0x23A3 等）未收錄
+  const KNOWN_PROLIFIC_PRODUCT_IDS = [0x2303];
+
+  async function vendorRead(usbDevice, value) {
+    const result = await usbDevice.controlTransferIn({
+      requestType: 'vendor', recipient: 'device',
+      request: VENDOR_READ_REQUEST, value, index: 0,
+    }, 1);
+    return result.data ? new Uint8Array(result.data.buffer) : new Uint8Array(0);
+  }
+
+  async function vendorWrite(usbDevice, value, index) {
+    await usbDevice.controlTransferOut({
+      requestType: 'vendor', recipient: 'device',
+      request: VENDOR_WRITE_REQUEST, value, index,
+    });
+  }
+
+  class Pl2303UsbPort {
+    constructor(usbDevice) {
+      this.usbDevice = usbDevice;
+      this.interfaceNumber = 0;
+      this.endpointIn = 0;
+      this.endpointOut = 0;
+      this.readable = null;
+      this.writable = null;
+      this._cancelled = false;
+    }
+
+    getInfo() {
+      return { usbVendorId: this.usbDevice.vendorId, usbProductId: this.usbDevice.productId };
+    }
+
+    async open(options) {
+      const baud = options.baudRate;
+      await this.usbDevice.open();
+      if (this.usbDevice.configuration === null) {
+        await this.usbDevice.selectConfiguration(1);
+      }
+
+      // PL2303 的 interface 不一定標示為 vendor-specific class，直接找
+      // 第一組同時具備 bulk in/out 端點的 alternate setting
+      for (const iface of this.usbDevice.configuration.interfaces) {
+        for (const alt of iface.alternates) {
+          let foundIn = 0, foundOut = 0;
+          for (const ep of alt.endpoints) {
+            if (ep.type === 'bulk' && ep.direction === 'out') foundOut = ep.endpointNumber;
+            if (ep.type === 'bulk' && ep.direction === 'in') foundIn = ep.endpointNumber;
+          }
+          if (foundIn && foundOut) {
+            this.interfaceNumber = iface.interfaceNumber;
+            this.endpointIn = foundIn;
+            this.endpointOut = foundOut;
+          }
+        }
+      }
+      await this.usbDevice.claimInterface(this.interfaceNumber);
+
+      // 初始化「喚醒」序列，對應 pl2303_startup() 中非 LEGACY/HXN/MP 的分支
+      await vendorRead(this.usbDevice, 0x8484);
+      await vendorWrite(this.usbDevice, 0x0404, 0);
+      await vendorRead(this.usbDevice, 0x8484);
+      await vendorRead(this.usbDevice, 0x8383);
+      await vendorRead(this.usbDevice, 0x8484);
+      await vendorWrite(this.usbDevice, 0x0404, 1);
+      await vendorRead(this.usbDevice, 0x8484);
+      await vendorRead(this.usbDevice, 0x8383);
+      await vendorWrite(this.usbDevice, 0, 1);
+      await vendorWrite(this.usbDevice, 1, 0);
+      await vendorWrite(this.usbDevice, 2, 0x44); // HX（非 LEGACY）分支的設定值
+
+      // 開啟連線時的重置，對應 pl2303_open() 中非 LEGACY/HXN/MP 的分支
+      await vendorWrite(this.usbDevice, 8, 0);
+      await vendorWrite(this.usbDevice, 9, 0);
+
+      // 鮑率與資料格式：標準 CDC SET_LINE_CODING，7 bytes
+      // [0:4) 鮑率 (小端序 32-bit)，[4] 停止位元，[5] 奇偶校驗，[6] 資料位元
+      const lineBuf = new Uint8Array(7);
+      lineBuf[0] = baud & 0xff;
+      lineBuf[1] = (baud >> 8) & 0xff;
+      lineBuf[2] = (baud >> 16) & 0xff;
+      lineBuf[3] = (baud >> 24) & 0xff;
+      lineBuf[4] = 0; // 1 停止位元
+      lineBuf[5] = 0; // 無奇偶校驗
+      lineBuf[6] = 8; // 8 資料位元
+      await this.usbDevice.controlTransferOut({
+        requestType: 'class', recipient: 'interface',
+        request: SET_LINE_REQUEST, value: 0, index: this.interfaceNumber,
+      }, lineBuf);
+
+      // 設定 DTR/RTS（對應一般序列埠開啟時的預設狀態）
+      await this.usbDevice.controlTransferOut({
+        requestType: 'class', recipient: 'interface',
+        request: SET_CONTROL_REQUEST, value: CONTROL_DTR | CONTROL_RTS, index: this.interfaceNumber,
+      });
+
+      this._cancelled = false;
+      const self = this;
+
+      this.readable = new ReadableStream({
+        async pull(controller) {
+          // PL2303 的 bulk IN 資料沒有狀態前綴，但閒置時 transferIn 可能
+          // 回傳 0 bytes（純粹的逾時/空輪詢），同樣需要持續重試而非讓
+          // pull() 在沒有 enqueue 時結束，避免讀取迴圈卡住（與 FTDI 版本
+          // 踩過的同一類問題）。
+          //
+          // 重要：單次 transferIn 失敗不能讓整個 ReadableStream 進入 error
+          // 狀態——一旦呼叫 controller.error()，這個 stream 就永久損毀，之後
+          // readLoop() 重新 getReader() 也無法恢復讀取，只會立即重新拋出同一
+          // 個錯誤，造成連線「看似還在重試」但實際上永遠收不到資料（這正是
+          // 長時間大檔案傳輸後出現連續 ACK 逾時的根因）。協定本身已有
+          // ACK/重傳機制處理資料遺失，底層偶發錯誤應視為「這次沒讀到」而非
+          // 「連線已死」，因此吞下錯誤繼續重試，只有連續失敗累積到一定次數
+          // （代表裝置可能真的斷線）才真正回報錯誤。
+          let consecutiveErrors = 0;
+          const MAX_CONSECUTIVE_ERRORS = 20;
+          while (!self._cancelled) {
+            try {
+              const result = await self.usbDevice.transferIn(self.endpointIn, 4096);
+              consecutiveErrors = 0;
+              const buf = new Uint8Array(result.data.buffer);
+              if (Pl2303WebUsb.debug) {
+                Pl2303WebUsb.debugLog('transferIn status=' + result.status + ' len=' + buf.length +
+                  (buf.length ? ' bytes=' + Array.from(buf.slice(0, Math.min(buf.length, 16))).map(b => b.toString(16).padStart(2, '0')).join(' ') : ''));
+              }
+              if (buf.length > 0) {
+                controller.enqueue(buf);
+                return;
+              }
+              await new Promise((r) => setTimeout(r, 5));
+            } catch (e) {
+              consecutiveErrors++;
+              if (Pl2303WebUsb.debug) {
+                Pl2303WebUsb.debugLog('transferIn error (' + consecutiveErrors + '/' + MAX_CONSECUTIVE_ERRORS + '): ' + e.message);
+              }
+              if (self._cancelled) return;
+              if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+                controller.error(e);
+                return;
+              }
+              // 偶發錯誤，短暫延遲後繼續重試，不終結整個 stream
+              await new Promise((r) => setTimeout(r, 20));
+            }
+          }
+          controller.close();
+        },
+        cancel() {
+          self._cancelled = true;
+        },
+      });
+
+      // write() 若直接拋出例外，WritableStream 會永久進入 error 狀態，之後
+      // 每次 write() 都會立即重新拋出同一個錯誤（即使底層裝置其實已恢復正
+      // 常）。這會讓 ACK/NAK 從此完全送不出去，而上層 writeRaw() 用 try/catch
+      // 靜默吞掉錯誤，不會顯示任何訊息，表現就是「接收端突然完全沒反應」
+      // ——這正是長時間大檔案傳輸後出現連續 ACK 逾時的根因之一。因此這裡對
+      // 偶發的 transferOut 失敗做有限次數的重試，只有真的連續失敗才讓錯誤
+      // 往外拋。
+      this.writable = new WritableStream({
+        async write(chunk) {
+          const MAX_WRITE_RETRIES = 5;
+          for (let attempt = 0; attempt < MAX_WRITE_RETRIES; attempt++) {
+            try {
+              await self.usbDevice.transferOut(self.endpointOut, chunk);
+              return;
+            } catch (e) {
+              if (Pl2303WebUsb.debug) {
+                Pl2303WebUsb.debugLog('transferOut error (attempt ' + (attempt + 1) + '/' + MAX_WRITE_RETRIES + '): ' + e.message);
+              }
+              if (attempt === MAX_WRITE_RETRIES - 1) throw e;
+              await new Promise((r) => setTimeout(r, 20));
+            }
+          }
+        },
+      });
+    }
+
+    async close() {
+      // 已知限制同 FTDI 版本：WebUSB 無法中斷進行中的 transferIn()，斷線
+      // 當下若剛好卡在等待資料，實際關閉可能有短暫延遲。
+      this._cancelled = true;
+      try { await this.usbDevice.close(); } catch (e) {}
+    }
+  }
+
+  async function requestPort() {
+    if (!('usb' in navigator)) throw new Error('此瀏覽器不支援 WebUSB');
+    const usbDevice = await navigator.usb.requestDevice({
+      filters: KNOWN_PROLIFIC_PRODUCT_IDS.map((pid) => ({ vendorId: 0x067b, productId: pid })),
+    });
+    return new Pl2303UsbPort(usbDevice);
+  }
+
+  return {
+    requestPort,
+    debug: false,
+    debugLog(msg) {
+      console.log('[Pl2303WebUsb] ' + msg);
+      if (typeof logSystem === 'function') logSystem('[PL2303除錯] ' + msg);
+    },
+  };
+})();
+
 // ===== 應用程式狀態 =====
 const els = {
   btnRequestPort: document.getElementById('btnRequestPort'),
-  ftdiFallbackRow: document.getElementById('ftdiFallbackRow'),
   btnFtdiFallback: document.getElementById('btnFtdiFallback'),
+  webusbChipSelect: document.getElementById('webusbChipSelect'),
   chkFtdiDebug: document.getElementById('chkFtdiDebug'),
   baudSelect: document.getElementById('baudSelect'),
   btnConnect: document.getElementById('btnConnect'),
@@ -658,7 +978,8 @@ const state = {
   writer: null,
   readLoopPromise: null,
   connected: false,
-  usingFtdiFallback: false,   // true 代表目前連線走 FTDI WebUSB 備援路徑（非原生 Web Serial）
+  connMode: 'native',   // 'native' | 'ftdi-webusb' | 'pl2303-webusb'，目前選定的連線方式
+  wakeLock: null,       // 連線期間保持螢幕開啟用的 WakeLockSentinel，斷線時釋放
 
   rxBuffer: new Uint8Array(0),        // 協定解析緩衝區（對應 self.rx_buffer）
   rxDataBuffer: new Uint8Array(0),    // 累積已確認的原始資料，未解碼（對應 self.rx_data_buffer）
@@ -722,7 +1043,13 @@ function describePort(port) {
 }
 
 function updatePortLabel() {
-  els.btnRequestPort.textContent = state.port ? describePort(state.port) : '選擇 COM Port...';
+  if (state.connMode !== 'native') {
+    els.btnFtdiFallback.textContent = state.port ? describePort(state.port) : 'Android (WebUSB)';
+    els.btnRequestPort.textContent = 'Windows/Linux (Web Serial)...';
+  } else {
+    els.btnRequestPort.textContent = state.port ? describePort(state.port) : 'Windows/Linux (Web Serial)...';
+    els.btnFtdiFallback.textContent = 'Android (WebUSB)';
+  }
 }
 
 // ===== 連線 / 斷線 =====
@@ -730,43 +1057,103 @@ els.btnRequestPort.addEventListener('click', async () => {
   try {
     const port = await navigator.serial.requestPort();
     state.port = port;
-    state.usingFtdiFallback = false;
+    state.connMode = 'native';
     updatePortLabel();
-    els.ftdiFallbackRow.hidden = true;
     logSystem('已選擇序列埠 (' + describePort(port) + ')，請按「開啟連線」');
   } catch (e) {
     if (e.name !== 'NotFoundError') {
       logSystem('選擇序列埠失敗: ' + e.message, true);
     } else {
-      // 原生 Web Serial 找不到相容裝置時（常見於 Android），提供 FTDI WebUSB 備援選項
-      logSystem('找不到相容的序列埠裝置。若裝置是 FTDI 晶片，可嘗試下方的 WebUSB 備援連線方式。', true);
-      els.ftdiFallbackRow.hidden = false;
+      // 原生 Web Serial 找不到相容裝置時（常見於 Android），提示改用下方的 Android (WebUSB) 按鈕
+      logSystem('找不到相容的序列埠裝置。可改用下方的「Android (WebUSB)」連線方式（選擇對應的晶片類型）。', true);
     }
   }
 });
 
 els.btnFtdiFallback.addEventListener('click', async () => {
-  FtdiWebUsb.debug = els.chkFtdiDebug.checked;
+  const chip = els.webusbChipSelect.value; // 'ftdi' | 'prolific'
+  const driver = chip === 'prolific' ? Pl2303WebUsb : FtdiWebUsb;
+  const chipLabel = chip === 'prolific' ? 'Prolific' : 'FTDI';
+  driver.debug = els.chkFtdiDebug.checked;
   try {
-    const port = await FtdiWebUsb.requestPort();
+    const port = await driver.requestPort();
     state.port = port;
-    state.usingFtdiFallback = true;
+    state.connMode = chip === 'prolific' ? 'pl2303-webusb' : 'ftdi-webusb';
     updatePortLabel();
-    logSystem('已選擇 FTDI 裝置 (WebUSB 備援模式)，請按「開啟連線」');
+    logSystem('已選擇 ' + chipLabel + ' 裝置 (WebUSB 備援模式)，請按「開啟連線」');
   } catch (e) {
-    if (e.name !== 'NotFoundError') logSystem('選擇 FTDI 裝置失敗: ' + e.message, true);
+    if (e.name !== 'NotFoundError') logSystem('選擇 ' + chipLabel + ' 裝置失敗: ' + e.message, true);
   }
 });
 
 els.chkFtdiDebug.addEventListener('change', () => {
   FtdiWebUsb.debug = els.chkFtdiDebug.checked;
+  Pl2303WebUsb.debug = els.chkFtdiDebug.checked;
 });
 
 els.btnConnect.addEventListener('click', async () => {
   if (!state.connected) {
+    // Wake Lock 規格要求請求必須發生在使用者手勢的呼叫鏈內，若排在
+    // navigator.serial.requestPort()（會跳出裝置選擇對話框等待使用者操作）
+    // 之後才請求，瀏覽器可能判定已超出手勢時效而拒絕（實測遇到的
+    // NotAllowedError: Wake Lock permission request denied 即為此因）。
+    // 因此在這裡、連線流程最前面就先請求。
+    await requestWakeLock();
     await connectSerial();
   } else {
     await disconnectSerial();
+  }
+});
+
+// ===== 螢幕喚醒鎖定：連線期間避免螢幕自動變暗/鎖定中斷傳輸 =====
+// 僅能防止「螢幕逾時自動關閉」，無法防止使用者主動切到其他 App（那是作業系統
+// 層級的背景資源限制，網頁無法要求例外）。不支援此 API 的瀏覽器會靜默略過。
+function logWakeLockPolicyDiagnostics() {
+  // 診斷用：確認 Permissions Policy 是否允許 screen-wake-lock，排除 GitHub
+  // Pages 或其他部署環境在 HTTP 層級就限制了這個權限的可能性
+  try {
+    if (document.permissionsPolicy && typeof document.permissionsPolicy.allowsFeature === 'function') {
+      const allowed = document.permissionsPolicy.allowsFeature('screen-wake-lock');
+      logSystem('[診斷] document.permissionsPolicy.allowsFeature("screen-wake-lock") = ' + allowed);
+    } else if (document.featurePolicy && typeof document.featurePolicy.allowsFeature === 'function') {
+      const allowed = document.featurePolicy.allowsFeature('screen-wake-lock');
+      logSystem('[診斷] document.featurePolicy.allowsFeature("screen-wake-lock") = ' + allowed);
+    } else {
+      logSystem('[診斷] 此瀏覽器不支援 permissionsPolicy/featurePolicy 查詢 API，無法檢查');
+    }
+  } catch (e) {
+    logSystem('[診斷] Permissions Policy 檢查失敗: ' + e.message);
+  }
+}
+
+async function requestWakeLock() {
+  if (!('wakeLock' in navigator)) {
+    logSystem('此瀏覽器不支援螢幕喚醒鎖定，請自行避免螢幕逾時關閉（例如調整系統顯示設定）', true);
+    return;
+  }
+  logWakeLockPolicyDiagnostics();
+  try {
+    state.wakeLock = await navigator.wakeLock.request('screen');
+    logSystem('已啟用螢幕喚醒鎖定（連線期間螢幕不會自動變暗）');
+    state.wakeLock.addEventListener('release', () => {
+      state.wakeLock = null;
+      if (state.connected) logSystem('螢幕喚醒鎖定已釋放（可能因分頁切至背景），若畫面變暗請手動點亮後返回', true);
+    });
+  } catch (e) {
+    // 部分瀏覽器/情境下請求會被拒絕（例如頁面不可見時）
+    logSystem('螢幕喚醒鎖定請求失敗: ' + e.message, true);
+  }
+}
+
+async function releaseWakeLock() {
+  try { if (state.wakeLock) await state.wakeLock.release(); } catch (e) {}
+  state.wakeLock = null;
+}
+
+// 頁面從背景切回前景時，先前的 wake lock 已自動失效，連線中則重新請求
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && state.connected && !state.wakeLock) {
+    requestWakeLock();
   }
 });
 
@@ -774,13 +1161,13 @@ async function connectSerial() {
   if (!state.port) {
     try {
       state.port = await navigator.serial.requestPort();
-      state.usingFtdiFallback = false;
+      state.connMode = 'native';
       updatePortLabel();
     } catch (e) {
       if (e.name === 'NotFoundError') {
-        logSystem('找不到相容的序列埠裝置。若裝置是 FTDI 晶片，可嘗試下方的 WebUSB 備援連線方式。', true);
-        els.ftdiFallbackRow.hidden = false;
+        logSystem('找不到相容的序列埠裝置。可改用下方的「Android (WebUSB)」連線方式（選擇對應的晶片類型）。', true);
       }
+      await releaseWakeLock(); // 連線未建立成功，釋放先前搶在使用者手勢時效內請求的 wake lock
       return; // 使用者取消選擇，或找不到裝置
     }
   }
@@ -795,6 +1182,7 @@ async function connectSerial() {
     });
   } catch (e) {
     logSystem('無法開啟序列埠: ' + e.message, true);
+    await releaseWakeLock();
     return;
   }
 
@@ -825,6 +1213,7 @@ async function connectSerial() {
 
 async function disconnectSerial() {
   state.connected = false;
+  await releaseWakeLock();
 
   // 讓讀取迴圈自然結束
   try { if (state.reader) await state.reader.cancel(); } catch (e) {}
@@ -1012,7 +1401,13 @@ async function sendNak(seq) {
 
 async function writeRaw(bytes) {
   if (state.writer) {
-    try { await state.writer.write(bytes); } catch (e) { /* 連線可能已關閉 */ }
+    try {
+      await state.writer.write(bytes);
+    } catch (e) {
+      // 連線已關閉時寫入失敗是正常情境，不特別提示；其餘情況（例如 WebUSB
+      // adapter 內部重試多次仍失敗）記錄下來，避免寫入失敗被完全靜默掉
+      if (state.connected) logSystem('資料寫入失敗: ' + e.message, true);
+    }
   }
 }
 

@@ -1,0 +1,77 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wake Lock 最小測試</title>
+<style>
+  body { font-family: sans-serif; padding: 20px; font-size: 16px; }
+  button { font-size: 18px; padding: 12px 20px; margin-bottom: 20px; }
+  #log { white-space: pre-wrap; background: #eee; padding: 10px; border-radius: 6px; min-height: 200px; }
+  #info { font-size: 20px; font-weight: bold; background: #fff3cd; border: 2px solid #e0a800; padding: 16px; border-radius: 8px; margin-bottom: 20px; line-height: 1.8; }
+</style>
+</head>
+<body>
+
+<div id="info">載入中...</div>
+
+<p>這是一個完全獨立的測試頁面，不涉及任何序列埠/USB 程式碼，純粹測試 Wake Lock。</p>
+
+<button id="btn1">測試1：點擊後立即請求 Wake Lock</button><br>
+<button id="btn2">測試2：點擊後先 await 一個 0ms setTimeout 再請求</button><br>
+<button id="btn3">測試3：點擊後先跳出一個確認視窗(confirm)，使用者按確定後再請求</button><br>
+
+<div id="log"></div>
+
+<script>
+const logEl = document.getElementById('log');
+function log(msg) {
+  const time = new Date().toLocaleTimeString();
+  logEl.textContent += '[' + time + '] ' + msg + '\n';
+  console.log(msg);
+}
+
+const hasWakeLock = 'wakeLock' in navigator;
+document.getElementById('info').innerHTML =
+  'wakeLock API 存在: ' + hasWakeLock + '<br>' +
+  '協定: ' + location.protocol + '<br>' +
+  '頁面可見狀態: ' + document.visibilityState + '<br>' +
+  'User Agent: ' + navigator.userAgent;
+
+log('頁面載入完成。navigator.wakeLock 是否存在: ' + hasWakeLock);
+log('目前頁面協定: ' + location.protocol + '，網址: ' + location.href);
+log('document.visibilityState: ' + document.visibilityState);
+
+async function tryRequestWakeLock(label) {
+  try {
+    const wl = await navigator.wakeLock.request('screen');
+    log(label + ' -> 成功！Wake Lock 已啟用。');
+    wl.addEventListener('release', () => log(label + ' -> Wake Lock 被釋放了。'));
+    // 測試完立刻釋放，避免互相干擾下一次測試
+    setTimeout(() => wl.release().catch(() => {}), 3000);
+  } catch (e) {
+    log(label + ' -> 失敗！' + e.name + ': ' + e.message);
+  }
+}
+
+document.getElementById('btn1').addEventListener('click', () => {
+  log('--- 測試1 開始（點擊後立即呼叫，無任何 await）---');
+  tryRequestWakeLock('測試1');
+});
+
+document.getElementById('btn2').addEventListener('click', async () => {
+  log('--- 測試2 開始（先 await setTimeout(0) 再呼叫）---');
+  await new Promise((r) => setTimeout(r, 0));
+  tryRequestWakeLock('測試2');
+});
+
+document.getElementById('btn3').addEventListener('click', async () => {
+  log('--- 測試3 開始（先跳出 confirm 對話框）---');
+  const ok = confirm('請按「確定」繼續測試');
+  log('confirm 回傳: ' + ok);
+  tryRequestWakeLock('測試3');
+});
+</script>
+
+</body>
+</html>
